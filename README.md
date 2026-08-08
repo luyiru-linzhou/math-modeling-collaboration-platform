@@ -1,136 +1,122 @@
 # 数学建模资源分享与 LaTeX 协作平台
 
-面向数学建模队伍的轻量 Overleaf 式本地平台。平台用于集中分享建模资料、AI 生成文件和完整论文项目，并支持多人同时编辑 LaTeX、实时查看在线成员与远程选区、编译最新修订和恢复历史版本。
+面向数学建模队伍的轻量自托管协作平台。它把论文资料、代码与 LaTeX 文档集中在一台主机上，让三名队员通过浏览器同步编辑、编译和查看论文内容。
+
+项目的核心目标不是替代完整的云端文档套件，而是在比赛期间提供一个可控、低成本的 Overleaf 式协作工作台。主机可在局域网内共享，也可通过 `ngrok` 将临时 HTTPS 地址发给异地队友。
+
+## 核心功能
+
+### LaTeX 协作编辑与 PDF 预览
+
+CodeMirror 6 编辑器与 Yjs CRDT 协作机制支持多人同时修改同一份 LaTeX 文档。服务端会保存协作状态、串行处理编译任务，并在右侧显示最新 PDF 和编译结果。
+
+![LaTeX 源码编辑、PDF 预览与编译历史](docs/images/latex-editor-and-pdf-preview.png)
+
+### 资料共享、预览与版本管理
+
+队员可上传论文、数据、代码和图片；平台会保留同一逻辑路径的历史版本，支持在线预览常见格式、下载原始文件和标记文件状态。
+
+![共享 PDF 的在线预览和版本状态](docs/images/file-preview-and-versioning.png)
+
+### 比赛资料工作台
+
+上传文件或完整目录、粘贴 AI 生成内容、按题目和状态筛选资源，并可由管理员监控本地目录后自动导入新文件。
+
+![资源工作台](docs/images/resource-workspace.png)
+
+## 三人协作流程
+
+```mermaid
+flowchart LR
+    H["主机电脑<br/>Flask + XeLaTeX"] -->|局域网或 ngrok HTTPS| A["队员 A 浏览器"]
+    H -->|局域网或 ngrok HTTPS| B["队员 B 浏览器"]
+    H -->|局域网或 ngrok HTTPS| C["队员 C 浏览器"]
+    H --> D["共享文件、协作状态与版本快照"]
+```
+
+1. 一名队员在自己的电脑启动平台和 XeLaTeX 环境。
+2. 同一局域网内可直接访问主机 IP；异地协作时，另开终端运行：
+
+   ```powershell
+   ngrok http 8501
+   ```
+
+3. 将 ngrok 输出的 HTTPS 地址发送给两位队友。
+4. 三人登录后即可编辑 LaTeX、上传资料、编译并查看历史版本。
+
+> 免费 ngrok 地址通常会在重启后变化，需要把新地址重新发送给队友。不要在公开渠道发布比赛期间使用的链接、密码或论文内容。
 
 ## 快速启动
 
-Windows 下双击 `start.bat`，脚本会检查并安装缺失的 Python 依赖。
+### 环境要求
 
-也可以手动启动：
+- Python 与 `pip`
+- XeLaTeX，例如 TeX Live；用于 LaTeX 编译
+- Node.js，仅在修改前端编辑器后需要
+- ngrok，仅在需要跨网络协作时需要
+
+### 本地启动
+
+Windows 下可双击 `start.bat`，它会检查并安装缺失的 Python 依赖。
+
+也可以在 PowerShell 中手动启动：
 
 ```powershell
 python -m pip install -r requirements.txt
+
+$env:AI_HUB_PASSWORD = "设置一个队员密码"
+$env:AI_HUB_ADMIN_PASSWORD = "设置一个不同的管理员密码"
+$env:AI_HUB_SECRET = "设置一串随机且足够长的密钥"
+
 python server.py
 ```
 
-浏览器访问：
+浏览器访问 `http://localhost:8501`。局域网中的队友可以使用 `http://主机IP:8501` 访问。
 
-```text
-http://localhost:8501
-```
+## 安全与数据提醒
 
-同一局域网内的队友使用主机 IP，例如 `http://192.168.1.10:8501`。
+- 通过 ngrok 分享前，务必设置不同的队员密码、管理员密码和 `AI_HUB_SECRET`；不要使用仓库中的开发默认值。
+- 本项目适合可信赖的小队短期协作，不是面向公网的生产级文档服务。
+- 上传的文件、文件元数据、协作状态、历史快照和 LaTeX 缓存保存在主机电脑运行目录中，并被 Git 忽略。比赛期间应定期备份 `shared_files/`、`file_meta.json`、`_collab_state/` 和 `_revisions/`。
+- GitHub 仓库只保存平台源码和演示截图，不保存正在协作的论文或比赛资料。
 
-默认队员密码是 `math2024`，默认管理员密码是 `admin2024`。这是三人临时工具，管理员权限仅用于删除文件、修改状态和管理监控目录。
+## 技术实现
 
-## 多人协作
+- **后端**：Flask、Python
+- **协同编辑**：Yjs / y-py、SSE、CodeMirror 6
+- **编译**：XeLaTeX，两遍编译与依赖缓存
+- **文件处理**：Pandas、OpenPyXL、Pillow
+- **前端构建**：esbuild
 
-- CodeMirror 6 LaTeX 编辑器与语法高亮；
-- Yjs CRDT 增量协作，三人可以同时插入和删除，不采用整篇覆盖；
-- 在线成员、颜色和远程选区；
-- SSE 自动重连，服务端持久化 YDoc，重启后继续合并；
-- 更新真实落盘后才显示“已保存”；
-- 自动编译防抖，同一文档串行编译；
-- 旧修订的编译结果不会覆盖新 PDF；
-- Ctrl+Enter 等待所有更新落盘后编译；
-- 自动快照、编译前快照、版本列表和历史恢复。
+## 开发与测试
 
-协作状态保存在 `_collab_state/`，历史版本保存在 `_revisions/`。二者都是运行时目录。
-
-## LaTeX 项目
-
-共享文件具有独立的物理存储名和逻辑项目路径，例如：
-
-```text
-main.tex
-sections/q1.tex
-tables/q1_core_tables.tex
-figures/result.png
-```
-
-编译时会按逻辑路径重建项目树，因此 `\input{sections/q1}` 和图片、表格引用可以正常工作。
-
-- 片段文件会自动包装为 `ctexart`；
-- 主文件和所有依赖内容共同决定缓存键；
-- XeLaTeX 正常执行两遍；
-- 成功和失败都有编译日志；
-- PDF 与日志缓存自动限制数量；
-- 默认优先使用 `D:/texlive/2025/bin/windows`，随后查找系统 PATH。
-
-## 文件共享
-
-- 支持同时上传多个文件；
-- 支持上传目录并保留相对路径；
-- 同一逻辑路径的重复上传作为新版本保存；
-- 默认仅显示每个路径的最新版，可切换查看全部版本；
-- 文件列表可按名称/路径、状态和题目筛选；
-- 不支持在线预览的格式仍会显示并允许下载；
-- 支持粘贴 AI 文本并指定文件名；
-- 后台同步监控目录，首页不会因为扫描文件而阻塞；
-- `.aux/.log/.out/.toc` 等 LaTeX 构建产物不会被导入。
-
-常见格式支持 Markdown、LaTeX、代码、JSON、CSV、Excel、图片、PDF、Jupyter Notebook 和纯文本。其他非可执行格式作为下载文件共享。
-
-## 监控目录
-
-管理员可以在侧栏添加或移除本地项目目录。服务每 3 秒检查一次：
-
-- 路径、大小和修改时间未变化时不重新哈希；
-- 正在写入或刚更新不足 5 秒的文件暂不导入；
-- 内容变化后创建新共享版本，不覆盖旧版本；
-- 逻辑路径相对于监控根保存。
-
-当前配置位于 `watch_config.json`。
-
-## 配置
-
-| 环境变量 | 默认值 | 说明 |
-|---|---:|---|
-| `AI_HUB_PASSWORD` | `math2024` | 队员密码 |
-| `AI_HUB_ADMIN_PASSWORD` | `admin2024` | 管理员密码 |
-| `AI_HUB_MAX_UPLOAD_MB` | `50` | 单文件上传上限 |
-| `AI_HUB_SECRET` | 内置开发值 | Cookie 签名密钥 |
-
-示例：
-
-```powershell
-$env:AI_HUB_PASSWORD = "team-password"
-$env:AI_HUB_ADMIN_PASSWORD = "admin-password"
-python server.py
-```
-
-## 前端构建
-
-运行平台不需要 Node.js，因为构建产物 `static/editor.bundle.js` 已保存在项目中。修改 `frontend/editor.js` 后才需要：
+修改 `frontend/editor.js` 后，重新构建浏览器可直接加载的文件：
 
 ```powershell
 npm install
 npm run build:editor
 ```
 
-## 测试
+运行测试：
 
 ```powershell
 python -m py_compile server.py
 python -m unittest discover -s tests -v
 ```
 
-测试覆盖并发 CRDT 合并、重启持久化、历史恢复、监控快速跳过、LaTeX 依赖缓存、逻辑目录、多文件上传和共享版本列表。
-
-## 主要文件
+## 项目结构
 
 ```text
 server.py                  Flask 服务、页面、协作与编译
 frontend/editor.js         CodeMirror/Yjs 编辑器源码
-static/editor.bundle.js    浏览器可直接加载的构建产物
+static/editor.bundle.js    浏览器直接加载的编辑器构建产物
+docs/images/               README 演示截图
 tests/                     自动化测试
-shared_files/              共享文件版本池
-file_meta.json             文件元数据
-activity_log.json          最近活动
-watch_config.json          监控目录
-_latex_cache/              PDF/日志缓存
-_collab_state/             持久化 CRDT 状态
-_revisions/                文档历史快照
+start.bat                  Windows 一键启动脚本
 ```
 
-`shared_files/`、运行状态 JSON、协作状态、历史快照和 LaTeX 缓存均在运行时生成，已通过 `.gitignore` 排除，不会随源码上传。
+## 当前边界
+
+- 单台主机保存协作数据，主机离线时队友无法继续访问。
+- 默认面向三人左右的短期比赛协作，不提供复杂账户体系或云端多租户部署。
+- 每次启动 ngrok 后应核对共享地址，并只将链接发送给队友。
